@@ -80,7 +80,7 @@ const rows: string[][] = [
   ["declarations (chars)", String(up.declarationChars), String(ln.declarationChars)],
   ["declarations (tokens)", String(up.declarationTokens), String(ln.declarationTokens)],
   ["snippets (chars)", String(up.snippetChars), String(ln.snippetChars)],
-  ["snippets (tokens)", String(ln.snippetTokens), String(ln.snippetTokens)],
+  ["snippets (tokens)", String(up.snippetTokens), String(ln.snippetTokens)],
   ["guidelines", `${up.guidelineCount} rules / ${up.guidelineTokens} tokens`, `${ln.guidelineCount} rules / ${ln.guidelineTokens} tokens`],
   ["TOTAL (chars)", String(up.totalChars), String(ln.totalChars)],
   ["TOTAL (tokens)", String(up.totalTokens), String(ln.totalTokens)],

@@ -280,6 +280,38 @@ describe("every op reaches upstream", () => {
     assert.equal(await fs.readFile(path.join(cwd, "a.txt"), "utf8"), "createState\nbeta\n");
   });
 
+  it("replace_match since 7.2.1 treats CJK as prose; CJK+ASCII identifiers are not caught", async () => {
+    const harness = await setup();
+    await writeFile("cjk.txt", "これはテストです\n脚本bun\n");
+
+    const read1 = await harness.callTool("read", { path: path.join(cwd, "cjk.txt") });
+    const rows = anchorRows(textOf(read1));
+
+    // unspaced CJK prose: kana no longer count as identifier characters, so the substring is not embedded
+    const prose = await harness.callTool("hashline", {
+      op: "replace_match",
+      replace_from: rows[0].anchor,
+      replace_to: rows[0].anchor,
+      match: "テスト",
+      replacement: "確認",
+    });
+    assert.ok(!prose.isError, textOf(prose));
+    assert.equal(await fs.readFile(path.join(cwd, "cjk.txt"), "utf8"), "これは確認です\n脚本bun\n");
+
+    // documented trade-off: CJK next to ASCII does not register as an identifier boundary
+    const read2 = await harness.callTool("read", { path: path.join(cwd, "cjk.txt") });
+    const rows2 = anchorRows(textOf(read2));
+    const mixed = await harness.callTool("hashline", {
+      op: "replace_match",
+      replace_from: rows2[1].anchor,
+      replace_to: rows2[1].anchor,
+      match: "bun",
+      replacement: "dumb",
+    });
+    assert.ok(!mixed.isError, textOf(mixed));
+    assert.equal(await fs.readFile(path.join(cwd, "cjk.txt"), "utf8"), "これは確認です\n脚本dumb\n");
+  });
+
   it("copy duplicates lines into another file, move relocates them, undo reverts", async () => {
     const harness = await setup();
     await writeFile("src.txt", "one\ntwo\nthree\n");
@@ -737,6 +769,18 @@ describe("flag-aware prompt text", () => {
         g.includes("Remember to use the hashline tools"),
       ),
       "preference rule mirrors upstream's 'Remember to use' wording",
+    );
+  });
+  it("upstream 7.2.1 text contract: CJK is prose for replace_match isolation", async () => {
+    const harness = await setup();
+    const hashDesc = harness.tools.get("hashline").description;
+    assert.ok(
+      hashDesc.includes("Han, Hiragana, Katakana, and Hangul count as prose"),
+      "replace_match bullet carries the CJK-as-prose exception",
+    );
+    assert.ok(
+      hashDesc.includes("(`脚本bun`) is not caught") && hashDesc.includes("use `replace` on the whole line"),
+      "replace_match bullet names the mixed-identifier trade-off and its remedy",
     );
   });
 });
