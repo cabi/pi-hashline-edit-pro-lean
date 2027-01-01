@@ -109,7 +109,7 @@
         },
         "text": {
           "type": "string",
-          "description": "The exact text to write in place of the removed range. \"\" deletes the range. A trailing line break sets the newline of the last line written instead of adding a blank line; a lone newline writes one blank line."
+          "description": "The exact text to write in place of the removed range. \"\" deletes the range. A trailing line break ends the last line written instead of adding a blank line; a lone newline writes one blank line. New lines take the file's own line endings, never the ones typed here."
         }
       },
       "additionalProperties": true
@@ -197,7 +197,7 @@
         },
         "text": {
           "type": "string",
-          "description": "The exact text to insert; an empty string inserts one blank line. A trailing line break sets the newline of the last line written instead of adding a blank line; a lone newline writes one blank line. Never include the anchor line."
+          "description": "The exact text to insert; an empty string inserts one blank line. A trailing line break ends the last line written instead of adding a blank line; a lone newline writes one blank line. New lines take the file's own line endings, never the ones typed here. Never include the anchor line."
         }
       },
       "additionalProperties": true

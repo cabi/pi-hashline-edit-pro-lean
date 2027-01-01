@@ -446,6 +446,51 @@ describe("every op reaches upstream", () => {
       c.outlineEnabled = false;
     });
   });
+  it("replace since 7.3.0 deletes the whole range on a pure deletion, blank edge lines included", async () => {
+    const harness = await setup();
+    await writeFile("a.txt", "alpha\n\nbeta\n\ngamma\n");
+    const read1 = await harness.callTool("read", { path: path.join(cwd, "a.txt") });
+    const rows = anchorRows(textOf(read1));
+    assert.deepEqual(rows.map((r) => r.content), ["alpha", "", "beta", "", "gamma"]);
+
+    // rows 1..3 are the blank line, beta, and the blank line: 7.2.1 kept the
+    // blank edges and removed only beta; 7.3.0 removes exactly the range.
+    const deleted = await harness.callTool("replace", {
+      remove_from: rows[1].anchor,
+      remove_to: rows[3].anchor,
+      text: "",
+    });
+    assert.ok(!deleted.isError, textOf(deleted));
+    assert.equal(await fs.readFile(path.join(cwd, "a.txt"), "utf8"), "alpha\ngamma\n");
+  });
+  it("insert and replace since 7.3.0 give new lines the file's own line endings", async () => {
+    const harness = await setup();
+    const crlf = path.join(cwd, "crlf.txt");
+    const lf = path.join(cwd, "lf.txt");
+    await writeFile("crlf.txt", "alpha\r\nbeta\r\n");
+    await writeFile("lf.txt", "alpha\nbeta\n");
+
+    // typed LF breaks into a CRLF file come out as CRLF
+    let rows = anchorRows(textOf(await harness.callTool("read", { path: crlf })));
+    const inserted = await harness.callTool("hashline", {
+      op: "insert",
+      anchor: rows[0].anchor,
+      direction: "after",
+      text: "one\ntwo\n",
+    });
+    assert.ok(!inserted.isError, textOf(inserted));
+    assert.equal(await fs.readFile(crlf, "utf8"), "alpha\r\none\r\ntwo\r\nbeta\r\n");
+
+    // typed CRLF breaks into an LF file come out as LF
+    rows = anchorRows(textOf(await harness.callTool("read", { path: lf })));
+    const replaced = await harness.callTool("replace", {
+      remove_from: rows[1].anchor,
+      remove_to: rows[1].anchor,
+      text: "B\r\nM\r\n",
+    });
+    assert.ok(!replaced.isError, textOf(replaced));
+    assert.equal(await fs.readFile(lf, "utf8"), "alpha\nB\nM\n");
+  });
 });
 
 
@@ -784,3 +829,31 @@ describe("flag-aware prompt text", () => {
     );
   });
 });
+  it("upstream 7.3.0 text contract: line-ending inheritance and whole-range deletions", async () => {
+    const harness = await setup();
+    const replaceRules = (harness.tools.get("replace").promptGuidelines ?? []) as string[];
+    const hashRules = (harness.tools.get("hashline").promptGuidelines ?? []) as string[];
+    const verbatim = replaceRules.find((g) => g.startsWith("`replace`/`hashline` text fields"));
+    assert.ok(verbatim !== undefined, "shared verbatim rule present on replace");
+    assert.ok(
+      verbatim.includes("line breaks taking the file's own line endings"),
+      "verbatim rule carries the 7.3.0 line-ending inheritance",
+    );
+    assert.ok(
+      hashRules.includes(verbatim as string),
+      "the same rule object text is on hashline, so pi's buildRules dedupes it",
+    );
+    assert.ok(
+      replaceRules.some((g) => g.includes("blank lines at the edges included")),
+      "pure-deletion rule states that blank edge lines go with the range",
+    );
+    const hashDesc = harness.tools.get("hashline").description;
+    assert.ok(
+      hashDesc.includes("a trailing line break ends the last line written"),
+      "insert bullet follows upstream's reworded ending note",
+    );
+    assert.ok(
+      !hashDesc.includes("inherit the file's line endings"),
+      "replace_match bullet no longer repeats the inheritance (the shared rule carries it)",
+    );
+  });

@@ -45,7 +45,7 @@ export function buildPathRule(requirePath: boolean): string {
 }
 
 export const VERBATIM_RULE =
-  "`replace`/`hashline` text fields: `text` is written exactly as received; escapes are decoded once when the call is parsed, and the tool never decodes again — `\\uXXXX` is the character, `\\\\uXXXX` the literal text.";
+  "`replace`/`hashline` text fields: `text`/`replacement` are written exactly as received, with line breaks taking the file's own line endings; escapes are decoded once when the call is parsed, and the tool never decodes again — `\\uXXXX` is the character, `\\\\uXXXX` the literal text.";
 
 export const DIFF_RULE =
   "Post-edit diff: `-anchor│` rows are dead; `+anchor│` and ` anchor│` rows carry live anchors for the next edit, and rows the diff does not show keep their anchors, so a follow-up edit on them needs no re-read.";
@@ -134,7 +134,7 @@ export const LEAN_REPLACE_SNIPPET =
 export function leanReplaceGuidelines(flags: EditToolFlags): string[] {
   const rules: string[] = [
     buildPreferRule(flags),
-    "`replace`: same-message calls must target disjoint ranges; for a single line use the same anchor for `remove_from` and `remove_to`; a pure deletion (`text: \"\"`) is the cheap way to clear a large range — it verifies only the boundary lines and removes the interior as it currently stands.",
+    "`replace`: same-message calls must target disjoint ranges; for a single line use the same anchor for `remove_from` and `remove_to`; a pure deletion (`text: \"\"`) is the cheap way to clear a large range — it verifies only the boundary lines and removes the whole range as it currently stands, blank lines at the edges included.",
     ...editCommonRules(flags),
     VERBATIM_RULE,
   ];
@@ -155,11 +155,11 @@ export function leanHashlineDescription(flags: EditToolFlags): string {
   }
   if (flags.replaceMatchEnabled) {
     bullets.push(
-      "- replace_match: replace every occurrence of `match` with `replacement` inside the `replace_from`..`replace_to` anchor range (same anchor for one line; the two boundary lines must still match what was served, the interior is searched as on disk; `remove_from`/`remove_to` are accepted as aliases). `match` must be isolated: each edge sits at a line edge or next to a character that cannot continue an identifier (letters, digits, `$`, `_`, and Unicode identifier characters all continue one; Han, Hiragana, Katakana, and Hangul count as prose, so unspaced CJK text stays editable), and an occurrence embedded in a larger identifier is refused with `[E_MATCH_NOT_ISOLATED]` before anything is written — put the whole identifier in `match` or pass `allowEmbeddedMatch: true` to replace inside one on purpose; a code identifier mixing CJK with ASCII (`脚本bun`) is not caught, so use `replace` on the whole line there. `match` stays within one line — a single trailing line break is accepted (the line's own terminator). `replacement` may span lines: a lone line break counts as `\"\"` (deletes the match), a leading or interior break splits into lines, and new lines inherit the file's line endings. Send `match` as only the fragment that changes — never text `replacement` leaves unchanged; narrow the anchors when only some occurrences should change, and when the change covers a whole line use `replace` with the same anchor",
+      "- replace_match: replace every occurrence of `match` with `replacement` inside the `replace_from`..`replace_to` anchor range (same anchor for one line; the two boundary lines must still match what was served, the interior is searched as on disk; `remove_from`/`remove_to` are accepted as aliases). `match` must be isolated: each edge sits at a line edge or next to a character that cannot continue an identifier (letters, digits, `$`, `_`, and Unicode identifier characters all continue one; Han, Hiragana, Katakana, and Hangul count as prose, so unspaced CJK text stays editable), and an occurrence embedded in a larger identifier is refused with `[E_MATCH_NOT_ISOLATED]` before anything is written — put the whole identifier in `match` or pass `allowEmbeddedMatch: true` to replace inside one on purpose; a code identifier mixing CJK with ASCII (`脚本bun`) is not caught, so use `replace` on the whole line there. `match` stays within one line — a single trailing line break is accepted (the line's own terminator). `replacement` may span lines: a lone line break counts as `\"\"` (deletes the match), a leading or interior break splits into lines. Send `match` as only the fragment that changes — never text `replacement` leaves unchanged; narrow the anchors when only some occurrences should change, and when the change covers a whole line use `replace` with the same anchor",
     );
   }
   bullets.push(
-    "- insert: put `text` before or after the `anchor` line (`direction`); the anchor line stays; a trailing line break sets the newline of the last line written instead of adding a blank line, a leading break is an ordinary blank line",
+    "- insert: put `text` before or after the `anchor` line (`direction`); the anchor line stays; a trailing line break ends the last line written instead of adding a blank line, a leading break is an ordinary blank line",
   );
   if (flags.copyMoveEnabled) {
     bullets.push(
