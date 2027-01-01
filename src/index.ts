@@ -18,6 +18,11 @@
  *   keep updating the shadow and the captured definitions, while lean
  *   execute re-checks availability per call. This keeps the tool list the
  *   model sees stable for the whole session.
+ * - The one thing the shadow mirrors from the real list is whether the
+ *   `codemode` tool is active: another extension can toggle it mid-session,
+ *   upstream swaps its definitions to the codemode flavor once it sees that,
+ *   and lean rebuilds its texts to match at before_agent_start. The real
+ *   list itself is never touched — the other extension already changed it.
  * - everything else (event handlers, slash commands, write hook) passes
  *   through to the real pi object unchanged.
  *
@@ -79,8 +84,16 @@ let realPi: ExtensionAPI | null = null;
 /** Current lean prompt flags: DEFAULT_EDIT_FLAGS until the session starts. */
 let leanFlags: EditToolFlags = DEFAULT_EDIT_FLAGS;
 
+/** Codemode presence when the lean texts were last built; a change triggers the before_agent_start rebuild. */
+let codemodeAtFlush = false;
 function proxyActiveTools(): string[] {
-  return shadowActive ?? realPi?.getActiveTools() ?? [];
+  const base = shadowActive ?? realPi?.getActiveTools() ?? [];
+  // Mirror the real list's codemode presence (and nothing else): another
+  // extension can toggle the codemode tool mid-session, and upstream's own
+  // refresh checks (input, before_agent_start) read this view.
+  const realHasCodemode = realPi?.getActiveTools().includes("codemode") ?? false;
+  if (realHasCodemode === base.includes("codemode")) return base;
+  return realHasCodemode ? [...base, "codemode"] : base.filter((n) => n !== "codemode");
 }
 
 function isUpstreamTool(value: unknown): value is string {
@@ -426,6 +439,7 @@ export default function leanExtension(pi: ExtensionAPI): void {
   // once; later upstream list changes stay in the shadow.
   pi.on("session_start", async () => {
     const codemodeActive = proxyActiveTools().includes("codemode");
+    codemodeAtFlush = codemodeActive;
     leanFlags = await currentEditFlags(codemodeActive);
     registerLeanTools(pi);
     if (shadowActive) {
@@ -435,8 +449,22 @@ export default function leanExtension(pi: ExtensionAPI): void {
       // forwards to the correct captured flavor (anchored or vanilla).
       // (outline is likewise exposed as a hashline op, never a standalone
       // tool, so its name is dropped with grep when Outline tool is on.)
-      pi.setActiveTools(shadowActive.filter((n) => n !== "grep" && n !== "outline"));
+      pi.setActiveTools(proxyActiveTools().filter((n) => n !== "grep" && n !== "outline"));
     }
+  });
+
+  // Registered after upstream's before_agent_start handler, so it runs after
+  // upstream's own codemode check has refreshed the captured definitions
+  // (it reads the mirrored view above). Rebuilds the lean texts in the new
+  // flavor; the real list stays untouched — the toggling extension already
+  // changed it, and a flush here would replay upstream's gated shadow list.
+  pi.on("before_agent_start", async () => {
+    if (shadowActive === null) return;
+    const codemodeActive = pi.getActiveTools().includes("codemode");
+    if (codemodeActive === codemodeAtFlush) return;
+    codemodeAtFlush = codemodeActive;
+    leanFlags = await currentEditFlags(codemodeActive);
+    registerLeanTools(pi);
   });
 }
 
@@ -446,4 +474,5 @@ export function __resetLeanStateForTests(): void {
   shadowActive = null;
   realPi = null;
   leanFlags = DEFAULT_EDIT_FLAGS;
+  codemodeAtFlush = false;
 }

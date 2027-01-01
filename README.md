@@ -18,7 +18,7 @@ Call arguments are forwarded verbatim to the matching upstream tool; the upstrea
 ## What changes for the session
 
 - **The tool list never changes mid-session.** Upstream calls to `setActiveTools` (model gate, config-UI toggles) are captured in a shadow list; the real session list is flushed once at `session_start` with the tool set upstream wants there, minus the names `grep` and `outline` — upstream's grep registration is captured like the rest, so the name would resolve to pi's built-in vanilla grep and compete with the hashline `grep` op, and upstream's outline registration is captured too, so the op always lives under `hashline` (it stays out of the session's tool list and returns a clear error while the config switch is off). Ops disabled by config or by the model gate (`disableOnModels`) stay visible and return a clear error instead — see the deviation note in `MAINTENANCE.md`. The `grep` op never errors: when `anchorGrepEnabled` is off or the model is gated, upstream swaps in pi's vanilla grep under the same name and the op forwards to it.
-- Config flags still shape the lean texts at session start (`requirePath`, `strictInput`, codemode contract, auto-read diffs), and mid-session config changes still take effect for execution on the next call.
+- Config flags still shape the lean texts at session start (`requirePath`, `strictInput`, codemode contract, auto-read diffs), and mid-session config changes still take effect for execution on the next call. The one change lean does follow mid-session is whether the `codemode` tool is active: another extension can toggle it, and on the next turn lean lets upstream refresh the captured definitions and rebuilds its own texts to match — the tool list itself still never changes.
 
 ## Token cost
 
@@ -74,7 +74,7 @@ Most upstream updates only change internal logic, so upgrading the dependency is
 
 ```sh
 npm install
-npm test        # 37 tests: op forwarding, match isolation, line-ending inheritance, whole-range deletion, outline gating, help, fill-ins, frozen list, gates
+npm test        # 40 tests: op forwarding, match isolation, line-ending inheritance, whole-range deletion, outline gating, help, fill-ins, frozen list, codemode toggle, gates
 npm run typecheck
 npm run measure # refreshes the table above
 ```

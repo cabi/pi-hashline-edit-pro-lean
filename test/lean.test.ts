@@ -111,6 +111,83 @@ describe("registration and frozen tool list", () => {
     });
   });
 
+  const hashlineRules = (harness: Harness): string[] => harness.tools.get("hashline").promptGuidelines ?? [];
+
+  it("a mid-session codemode toggle by another extension refreshes definitions and texts, list untouched", async () => {
+    const harness = await setup();
+    const frozen = harness.getActiveTools();
+    assert.ok(!frozen.includes("codemode"));
+    assert.equal(harness.tools.get("read").parameters.properties.anchors, undefined, "vanilla read at start");
+    assert.ok(!hashlineRules(harness).some((g) => g.includes("branch on `ok`")), "no codemode contract at start");
+
+    // Another extension adds codemode to the real list mid-session (not via lean).
+    harness.active.push("codemode");
+    await harness.emit("input", {}, makeCtx(cwd));
+    await harness.emit("before_agent_start", {}, makeCtx(cwd));
+    assert.equal(
+      harness.tools.get("read").parameters.properties.anchors?.type,
+      "boolean",
+      "captured read refreshed to the codemode flavor (anchors param)",
+    );
+    assert.ok(hashlineRules(harness).some((g) => g.includes("branch on `ok`")), "codemode contract after toggle on");
+    assert.ok(
+      (harness.tools.get("read").promptGuidelines ?? []).some((g: string) => g.includes("pass `anchors: true`")),
+      "codemode read rule after toggle on",
+    );
+    assert.equal(harness.setActiveCalls, 1, "lean never touches the real list mid-session");
+
+    // ... and removes it again.
+    harness.active.splice(harness.active.indexOf("codemode"), 1);
+    await harness.emit("input", {}, makeCtx(cwd));
+    await harness.emit("before_agent_start", {}, makeCtx(cwd));
+    assert.equal(harness.tools.get("read").parameters.properties.anchors, undefined, "back to the vanilla read");
+    assert.ok(!hashlineRules(harness).some((g) => g.includes("branch on `ok`")), "codemode contract gone after toggle off");
+    assert.deepEqual(harness.getActiveTools(), frozen, "real list: only the other extension's change");
+    assert.equal(harness.setActiveCalls, 1);
+
+    // Nothing left to refresh: further turns are no-ops.
+    const readDef = harness.tools.get("read");
+    await harness.emit("before_agent_start", {}, makeCtx(cwd));
+    assert.equal(harness.tools.get("read"), readDef, "no re-registration without a toggle");
+  });
+
+  it("before_agent_start alone (no input event) is enough after a codemode toggle", async () => {
+    const harness = await setup();
+    harness.active.push("codemode");
+    await harness.emit("before_agent_start", {}, makeCtx(cwd));
+    assert.equal(harness.tools.get("read").parameters.properties.anchors?.type, "boolean", "upstream refreshed in its own handler");
+    assert.ok(hashlineRules(harness).some((g) => g.includes("branch on `ok`")), "lean texts rebuilt in the same event");
+    assert.equal(harness.setActiveCalls, 1);
+  });
+
+  it("a codemode toggle under a gated model still leaves the real list frozen", async () => {
+    await updateConfig((c: any) => {
+      c.disableOnModels = ["gated-*"];
+    });
+    try {
+      const harness = await setup();
+      const frozen = harness.getActiveTools();
+      const gatedCtx = () => makeCtx(cwd, { model: { id: "gated-model" } });
+      await harness.emit("model_select", { model: { id: "gated-model" } }, makeCtx(cwd));
+      await harness.emit("before_agent_start", {}, gatedCtx());
+      harness.active.push("codemode");
+      await harness.emit("input", {}, gatedCtx());
+      await harness.emit("before_agent_start", {}, gatedCtx());
+      assert.equal(
+        harness.tools.get("read").parameters.properties.anchors,
+        undefined,
+        "gated model keeps the vanilla read: upstream skips regRead while its gate is on",
+      );
+      assert.ok(hashlineRules(harness).some((g) => g.includes("branch on `ok`")), "lean texts still rebuilt in the codemode flavor");
+      assert.equal(harness.setActiveCalls, 1, "no flush mid-session: the gate's shadow list stays in the shadow");
+      assert.deepEqual(harness.getActiveTools(), [...frozen, "codemode"]);
+    } finally {
+      await updateConfig((c: any) => {
+        c.disableOnModels = [];
+      });
+    }
+  });
+
   it("gated model: edit ops refuse with E_LEAN_MODEL_GATED, read serves vanilla", async () => {
     await updateConfig((c: any) => {
       c.disableOnModels = ["gated-*"];
